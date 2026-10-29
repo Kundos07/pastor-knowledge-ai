@@ -19,6 +19,7 @@
 
 # production
 /build
+/dist/
 
 # misc
 .DS_Store
@@ -43,3 +44,4 @@ next-env.d.ts
 
 # Local teaching library
 /knowledge/
+/tempral_folder/

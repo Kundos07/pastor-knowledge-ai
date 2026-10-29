@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import ReactMarkdown from "react-markdown";
+import { normalizeAnswerMarkdown } from "../../lib/answer-markdown.mjs";
 
 const suggestedQuestions = [
   {
@@ -144,12 +146,12 @@ export default function QuestionInterface() {
   return (
     <section
       aria-label="Ask about the pastor's teachings"
-      className="grid gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.8fr)] lg:gap-6"
+      className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,0.8fr)] lg:gap-6"
     >
-      <div className="flex min-h-[570px] flex-col overflow-hidden rounded-3xl border border-foreground/10 bg-white/75 shadow-[0_16px_50px_-36px_rgba(47,45,38,0.32)]">
-        <div className="flex items-center justify-between border-b border-foreground/10 px-5 py-4 sm:px-7">
+      <div className="question-card flex flex-col overflow-hidden">
+        <div className="flex min-h-[76px] items-center justify-between gap-4 border-b border-line px-5 py-4 sm:px-7">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-full bg-gold/15 text-gold-deep">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-navy-soft text-foreground">
               <svg
                 aria-hidden="true"
                 className="size-5"
@@ -167,19 +169,20 @@ export default function QuestionInterface() {
             </span>
             <div>
               <h2 className="text-sm font-semibold">Teaching assistant</h2>
-              <p className="mt-0.5 text-xs text-muted">A preview of what&apos;s to come</p>
+              <p className="mt-0.5 text-xs text-muted">Grounded in approved sources</p>
             </div>
           </div>
-          <span className="flex items-center gap-2 rounded-full bg-ivory-deep px-3 py-1.5 text-[11px] font-medium text-muted">
-            <span className="size-1.5 rounded-full bg-gold" />
-            Source-grounded answers
+          <span className="flex items-center gap-2 rounded-full border border-line bg-surface px-2.5 py-1.5 text-[10px] font-semibold text-muted sm:px-3 sm:text-[11px]">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            <span className="hidden sm:inline">Source-verified answers</span>
+            <span className="sm:hidden">Verified</span>
           </span>
         </div>
 
         <div
           aria-busy={isSubmitting}
           aria-live="polite"
-          className="flex flex-1 flex-col justify-center gap-5 p-5 sm:p-8"
+          className="flex flex-1 flex-col justify-center gap-6 p-5 sm:p-8"
         >
           {submittedQuestion ? (
             <>
@@ -187,50 +190,78 @@ export default function QuestionInterface() {
                 <p className="mb-1.5 text-right text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">
                   Your question
                 </p>
-                <p className="max-w-[34rem] rounded-2xl rounded-br-md bg-foreground px-4 py-3 text-sm leading-6 text-white">
+                <p className="max-w-[34rem] rounded-2xl rounded-br-md bg-strong-surface px-4 py-3 text-sm leading-6 text-strong-text shadow-sm">
                   {submittedQuestion}
                 </p>
               </div>
               <div
-                className="max-w-[36rem] rounded-2xl rounded-bl-md border border-gold/25 bg-gold/10 p-4 sm:p-5"
+                className={`max-w-[40rem] rounded-2xl rounded-bl-md border p-4 sm:p-5 ${requestError ? "theme-alert-error" : "border-line bg-surface-subtle"}`}
                 role="status"
               >
                 {isSubmitting ? (
                   <>
-                    <p className="text-sm font-semibold">Looking through the approved teachings…</p>
+                    <p className="flex items-center gap-2.5 text-sm font-semibold text-foreground">
+                      <span className="size-2 animate-pulse rounded-full bg-gold-deep" />
+                      Looking through the approved teachings…
+                    </p>
                     <p className="mt-1.5 text-sm leading-6 text-muted">
                       This can take a few moments.
                     </p>
                   </>
                 ) : requestError ? (
                   <>
-                    <p className="text-sm font-semibold">The assistant could not respond.</p>
+                    <p className="text-sm font-semibold text-danger">The assistant could not respond.</p>
                     <p className="mt-1.5 text-sm leading-6 text-muted">{requestError}</p>
                   </>
                 ) : assistantResponse ? (
                   <>
-                    <p className="text-sm font-semibold">
+                    <p className="text-xs font-bold uppercase tracking-[0.12em] text-gold-deep">
                       {assistantResponse.status === "abstained"
                         ? "No supporting passage found"
                         : "From the approved teachings"}
                     </p>
-                    <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-muted">
-                      {assistantResponse.answer}
-                    </p>
+                    <div className="question-answer mt-3">
+                      <ReactMarkdown>
+                        {normalizeAnswerMarkdown(assistantResponse.answer)}
+                      </ReactMarkdown>
+                    </div>
                     {assistantResponse.citations.length > 0 ? (
-                      <ul className="mt-4 space-y-3 border-t border-gold/20 pt-3">
-                        {assistantResponse.citations.map((citation) => (
-                          <li className="text-xs leading-5 text-muted" key={`${citation.number}-${citation.title}`}>
-                            <span className="font-semibold text-foreground">
-                              [{citation.number}] {citation.title}
-                            </span>
-                            <span> · {citation.preacher} · {citation.date}</span>
-                            <blockquote className="mt-1 border-l-2 border-gold/50 pl-3">
-                              {citation.passage}
-                            </blockquote>
-                          </li>
-                        ))}
-                      </ul>
+                      <details className="citation-details mt-5 border-t border-line pt-4">
+                        <summary className="citation-summary cursor-pointer text-xs font-semibold text-foreground marker:text-gold-deep">
+                          View {assistantResponse.citations.length} cited{" "}
+                          {assistantResponse.citations.length === 1
+                            ? "source"
+                            : "sources"}
+                        </summary>
+                        <ul className="citation-list mt-3">
+                          {assistantResponse.citations.map((citation) => (
+                            <li className="citation-card" key={`${citation.number}-${citation.title}`}>
+                              <div className="citation-heading">
+                                <span className="citation-number">
+                                  [{citation.number}]
+                                </span>
+                                <p className="citation-title">{citation.title}</p>
+                              </div>
+                              <div className="citation-metadata">
+                                <div>
+                                  <span className="citation-field-label">Preacher</span>
+                                  <span className="citation-field-value">{citation.preacher}</span>
+                                </div>
+                                <div>
+                                  <span className="citation-field-label">Date</span>
+                                  <span className="citation-field-value">{citation.date}</span>
+                                </div>
+                              </div>
+                              <div className="citation-excerpt">
+                                <span className="citation-field-label">Passage</span>
+                                <blockquote className="citation-passage">
+                                  {citation.passage}
+                                </blockquote>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
                     ) : null}
                   </>
                 ) : null}
@@ -238,7 +269,7 @@ export default function QuestionInterface() {
             </>
           ) : (
             <div className="mx-auto max-w-md text-center">
-              <span className="mx-auto flex size-14 items-center justify-center rounded-full border border-gold/25 bg-gold/10 text-gold-deep">
+              <span className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-line bg-navy-soft text-foreground">
                 <svg
                   aria-hidden="true"
                   className="size-6"
@@ -254,17 +285,16 @@ export default function QuestionInterface() {
                   />
                 </svg>
               </span>
-              <p className="mt-4 font-serif text-xl">Start with a question</p>
+              <p className="mt-4 font-serif text-2xl tracking-tight">Start with a question</p>
               <p className="mt-2 text-sm leading-6 text-muted">
-                Ask a question to find relevant passages in the approved
-                teachings. Answers are generated only when evidence is found.
+                Ask about an approved teaching to explore its ideas and applications.
               </p>
             </div>
           )}
         </div>
 
-        <div className="border-t border-foreground/10 bg-white/60 p-4 sm:p-6">
-          <form className="flex gap-2" onSubmit={handleSubmit} noValidate>
+        <div className="border-t border-line bg-surface-subtle p-4 sm:p-6">
+          <form className="flex gap-2.5" onSubmit={handleSubmit} noValidate>
             <label className="sr-only" htmlFor="pastor-question">
               Your question
             </label>
@@ -274,7 +304,7 @@ export default function QuestionInterface() {
               disabled={isSubmitting}
               maxLength={1000}
               autoComplete="off"
-              className="min-w-0 flex-1 rounded-xl border border-foreground/15 bg-background px-4 py-3 text-sm outline-none transition placeholder:text-muted/80 focus:border-gold-deep focus:ring-2 focus:ring-gold/20"
+              className="question-input"
               id="pastor-question"
               onChange={(event) => {
                 setQuestion(event.target.value);
@@ -286,7 +316,7 @@ export default function QuestionInterface() {
             />
             <button
               aria-label="Send question"
-              className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-foreground text-white transition-colors hover:bg-foreground/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-deep"
+              className="question-send focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-deep"
               disabled={isSubmitting}
               type="submit"
             >
@@ -307,32 +337,32 @@ export default function QuestionInterface() {
             </button>
           </form>
           {validationError ? (
-            <p className="mt-2 px-1 text-sm text-red-700" id="question-error" role="alert">
+            <p className="mt-2 px-1 text-sm text-danger" id="question-error" role="alert">
               Please enter a question before sending.
             </p>
           ) : requestError ? (
             <p className="mt-2 px-1 text-xs text-muted">
-              Your question was sent to the server, but no API key or provider details are shown in the page.
+              The assistant could not complete your request.
             </p>
           ) : isSubmitting ? (
             <p className="mt-2 px-1 text-xs text-muted">
               Searching approved teaching passages…
             </p>
           ) : (
-            <p className="mt-2 px-1 text-xs text-muted">
-              Your question is sent securely to the server for source-grounded retrieval.
+            <p className="mt-2 px-1 text-xs leading-5 text-muted">
+              Answers use approved teachings and include source citations.
             </p>
           )}
         </div>
       </div>
 
-      <aside className="rounded-3xl border border-foreground/10 bg-white/55 p-6 sm:p-8">
-        <div className="mb-6">
-          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-gold-deep">
-            Find a starting point
+      <aside className="rounded-[18px] border border-line bg-surface p-5 shadow-[0_12px_40px_-34px_rgba(23,40,62,0.34)] sm:p-6">
+        <div className="mb-5 border-b border-line pb-4">
+          <p className="admin-kicker">
+            Suggested questions
           </p>
-          <h2 className="mt-2 font-serif text-2xl tracking-tight">
-            Questions to explore
+          <h2 className="mt-1.5 font-serif text-2xl tracking-tight">
+            Find a starting point
           </h2>
         </div>
 
@@ -340,16 +370,16 @@ export default function QuestionInterface() {
           {suggestedQuestions.map((item) => (
             <li key={item.number}>
               <button
-                className="group flex w-full items-start gap-4 rounded-2xl border border-transparent px-3 py-3 text-left transition-colors hover:border-foreground/10 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-deep"
+                className="suggested-question group flex w-full items-start gap-3 rounded-xl border border-transparent px-3 py-3 text-left transition-colors hover:border-line hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-deep"
                 onClick={() => chooseQuestion(item.question)}
                 type="button"
               >
-                <span className="pt-0.5 text-xs tabular-nums text-gold-deep">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-navy-soft text-[10px] font-bold tabular-nums text-foreground">
                   {item.number}
                 </span>
-                <span>
-                  <span className="block text-sm font-medium">{item.topic}</span>
-                  <span className="mt-1 block text-sm leading-5 text-muted">
+                <span className="suggested-question-copy">
+                  <span className="suggested-question-topic">{item.topic}</span>
+                  <span className="suggested-question-text">
                     {item.question}
                   </span>
                 </span>
@@ -371,14 +401,6 @@ export default function QuestionInterface() {
             </li>
           ))}
         </ul>
-
-        <div className="mt-6 rounded-2xl bg-ivory-deep/70 p-4">
-          <p className="text-sm font-medium">A note about these answers</p>
-          <p className="mt-1.5 text-sm leading-6 text-muted">
-            Generated answers cite approved teaching passages. If the sources
-            do not provide relevant evidence, the assistant will say so.
-          </p>
-        </div>
       </aside>
     </section>
   );

@@ -175,6 +175,48 @@ function splitLongPassage(text, maxLength) {
 }
 
 export function splitTeachingPassages(text, maxPassageLength = DEFAULT_SEARCH_OPTIONS.maxPassageLength) {
+  return parseTeachingPassages(text, maxPassageLength).map(
+    ({ passage }) => passage,
+  );
+}
+
+function headingLevel(paragraph, hasPartSection) {
+  if (
+    /^PART\s+\d+\s*:/iu.test(paragraph) ||
+    /^(?:Introduction|Conclusion|Closing Charge)\s*:?\s*$/iu.test(paragraph) ||
+    /^Conclusion\s*:/iu.test(paragraph)
+  ) {
+    return 1;
+  }
+  if (
+    /^\d+[.)]\s+\S/u.test(paragraph) &&
+    (paragraph.split(/\r?\n/u).length === 1 ||
+      !/[.!?]\s*$/u.test(paragraph)) &&
+    paragraph.length <= 140
+  ) {
+    return hasPartSection ? 2 : 1;
+  }
+  if (
+    /^(?:Key\s+(?:lesson|principle)|Rebuilder['’]s Code)\s*:?\s*$/iu.test(paragraph) ||
+    /\bResponse\s*:/iu.test(paragraph)
+  ) {
+    return hasPartSection ? 2 : 1;
+  }
+  if (
+    paragraph.length <= 100 &&
+    !/[.!?]\s*$/u.test(paragraph) &&
+    /^[\p{Lu}][^:\r\n]*$/u.test(paragraph) &&
+    tokenizeSearchText(paragraph).length >= 2
+  ) {
+    return hasPartSection ? 2 : 1;
+  }
+  return 0;
+}
+
+export function parseTeachingPassages(
+  text,
+  maxPassageLength = DEFAULT_SEARCH_OPTIONS.maxPassageLength,
+) {
   if (typeof text !== "string") {
     throw new KnowledgeError("Processed teaching text must be a string.");
   }
@@ -191,15 +233,116 @@ export function splitTeachingPassages(text, maxPassageLength = DEFAULT_SEARCH_OP
   }
 
   const bodyStart = markerMatch.index + markerMatch[0].length;
-  const body = text.slice(bodyStart).replace(/^(?:\r?\n)+/u, "");
+  const body = text
+    .slice(bodyStart)
+    .replace(/^(?:\r?\n)+/u, "")
+    .replace(/^[ \t]*---[ \t]*\r?\n/gmu, "")
+    .replace(
+      /(^|\r?\n)(\d{1,2}[.)]\s+[A-Z][A-Z\s’'-]{2,}\s+[—–-])/gu,
+      "$1\n\n$2",
+    );
   const paragraphs = body
     .split(/\r?\n[ \t]*\r?\n/gu)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean);
 
-  return paragraphs.flatMap((paragraph) =>
-    splitLongPassage(paragraph, maxPassageLength),
-  );
+  const passages = [];
+  let current;
+  let primarySectionId = 0;
+  let segmentId = 0;
+  let hasPartSection = false;
+  const flush = () => {
+    if (!current) return;
+    if (current.paragraphs.length > 0) {
+      const prefix = [current.primaryHeading, current.heading]
+        .filter((heading, index, headings) =>
+          heading && (index === 0 || heading !== headings[0]),
+        )
+        .join("\n\n");
+      const availableLength = Math.max(100, maxPassageLength - prefix.length - 2);
+      for (const paragraph of current.paragraphs) {
+        for (const [chunkIndex, chunk] of splitLongPassage(
+          paragraph,
+          availableLength,
+        ).entries()) {
+          passages.push({
+            passage: prefix ? `${prefix}\n\n${chunk}` : chunk,
+            structure: {
+              sectionId: current.sectionId,
+              segmentId: current.segmentId,
+              sectionHeading: current.primaryHeading || current.heading,
+              heading: current.heading,
+              level: current.level,
+              chunkIndex,
+            },
+          });
+        }
+      }
+    }
+    current = undefined;
+  };
+
+  for (const paragraph of paragraphs) {
+    const level = headingLevel(paragraph, hasPartSection);
+    if (!current) {
+      current = {
+        heading: "",
+        primaryHeading: "",
+        paragraphs: [],
+        sectionId: primarySectionId,
+        segmentId: segmentId++,
+        level: 1,
+      };
+    }
+    if (!level) {
+      current.paragraphs.push(paragraph);
+      continue;
+    }
+
+    const previous = current;
+    flush();
+    if (level === 1) {
+      primarySectionId += 1;
+      if (/^PART\s+\d+\s*:/iu.test(paragraph)) {
+        hasPartSection = true;
+      } else if (/^Conclusion\s*:/iu.test(paragraph)) {
+        hasPartSection = false;
+      }
+      current = {
+        heading: paragraph,
+        primaryHeading: paragraph,
+        paragraphs: [],
+        sectionId: primarySectionId,
+        segmentId: segmentId++,
+        level,
+      };
+    } else {
+      current = {
+        heading: paragraph,
+        primaryHeading: previous.primaryHeading,
+        paragraphs: [],
+        sectionId: previous.sectionId,
+        segmentId: segmentId++,
+        level,
+      };
+    }
+  }
+  flush();
+  return passages;
+}
+
+export function getPassageBody(source, passageIndex) {
+  const passage = source.passages[passageIndex];
+  const structure = source.passageStructure?.[passageIndex];
+  if (!structure) return passage;
+
+  const prefix = [structure.sectionHeading, structure.heading]
+    .filter((heading, index, headings) =>
+      heading && (index === 0 || heading !== headings[0]),
+    )
+    .join("\n\n");
+  if (!prefix || !passage.startsWith(`${prefix}\n\n`)) return passage;
+  return passage.slice(prefix.length + 2).trim();
 }
 
 export function tokenizeSearchText(text) {
@@ -313,7 +456,7 @@ export async function loadApprovedSources({ projectRoot = defaultProjectRoot } =
         { cause: error },
       );
     }
-    const passages = splitTeachingPassages(text);
+    const passageRecords = parseTeachingPassages(text);
     sources.push({
       metadata: {
         id: metadata.sourceId,
@@ -323,7 +466,8 @@ export async function loadApprovedSources({ projectRoot = defaultProjectRoot } =
         format: metadata.format,
         filename: metadata.originalFilename,
       },
-      passages,
+      passages: passageRecords.map(({ passage }) => passage),
+      passageStructure: passageRecords.map(({ structure }) => structure),
     });
   }
 

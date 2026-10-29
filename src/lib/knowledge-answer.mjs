@@ -1,6 +1,14 @@
 import { createHybridRetriever } from "../../scripts/knowledge-retrieval-hybrid.mjs";
+import {
+  classifyQuestionIntent,
+  getEvaluativeQueryExpansion,
+  getResponseInstructions,
+} from "../../scripts/knowledge-query-intent.mjs";
 import { loadApprovedSources } from "../../scripts/knowledge-retrieval.mjs";
-import { generateGeminiAnswer } from "./providers/gemini.mjs";
+import {
+  GeminiAnswerError,
+  generateGeminiAnswer,
+} from "./providers/gemini.mjs";
 
 export const MAX_QUESTION_LENGTH = 1000;
 
@@ -94,6 +102,17 @@ export function createKnowledgeAnswerService({
       onStage("source_load_completed", { sourceCount: sources.length });
       onStage("retriever_initialization_started");
       const retriever = await createRetriever(sources);
+      const questionIntent = classifyQuestionIntent(
+        trimmedQuestion,
+        sources,
+      );
+      const responseStyle =
+        questionIntent.responseStyle ??
+        (getEvaluativeQueryExpansion(trimmedQuestion)
+          ? "evaluative_question"
+          : questionIntent.type);
+      const responseInstructions =
+        getResponseInstructions(responseStyle);
       onStage("retriever_initialization_completed", {
         semanticStatus: retriever.semanticStatus ?? "unknown",
       });
@@ -155,6 +174,8 @@ export function createKnowledgeAnswerService({
         answer = await generateAnswer({
           question: answerPlan.question,
           evidence: citations,
+          responseStyle,
+          responseInstructions,
           signal,
         });
         onStage("provider_completed");
@@ -174,8 +195,19 @@ export function createKnowledgeAnswerService({
           "invalid_request",
           "network_error",
         ]);
+        const diagnostics =
+          error instanceof GeminiAnswerError ? error.diagnostics : {};
         onStage("provider_failed", {
           providerErrorCode: safeCodes.has(code) ? code : "unknown",
+          ...(Number.isInteger(diagnostics.providerHttpStatus)
+            ? { providerHttpStatus: diagnostics.providerHttpStatus }
+            : {}),
+          ...(safeCodes.has(diagnostics.providerErrorCategory)
+            ? { providerErrorCategory: diagnostics.providerErrorCategory }
+            : {}),
+          ...(typeof diagnostics.providerErrorMessage === "string"
+            ? { providerErrorMessage: diagnostics.providerErrorMessage }
+            : {}),
         });
         throw error;
       }

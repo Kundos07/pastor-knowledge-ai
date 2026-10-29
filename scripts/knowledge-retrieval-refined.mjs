@@ -1,9 +1,11 @@
 import {
   DEFAULT_SEARCH_OPTIONS,
+  getPassageBody,
   KnowledgeError,
   loadApprovedSources,
   tokenizeSearchText,
 } from "./knowledge-retrieval.mjs";
+import { getFocusedResultLimit } from "./knowledge-query-intent.mjs";
 
 const preservedCriticalTerms = new Set([
   "all",
@@ -65,6 +67,19 @@ const reviewedPhraseEquivalences = [
     triggers: ["sequence"],
     aliases: { sequence: ["first", "then"] },
   },
+  {
+    triggers: ["five", "challenges", "builders", "face"],
+    aliases: {
+      five: ["1", "2", "3", "4", "5"],
+      challenges: ["challenge"],
+      builders: ["builder", "rebuilder"],
+      face: ["expect"],
+    },
+  },
+  {
+    triggers: ["rebuilder", "respond", "opposition"],
+    aliases: { respond: ["response", "responded"] },
+  },
 ];
 const reviewedLexicalEquivalences = [
   new Set([
@@ -78,6 +93,7 @@ const reviewedLexicalEquivalences = [
     "somebody",
     "someone",
   ]),
+  new Set(["builder", "builders", "rebuilder", "rebuilders"]),
 ];
 
 export const REFINED_SEARCH_OPTIONS = Object.freeze({
@@ -256,6 +272,28 @@ function passagePositions(passage) {
   return positions;
 }
 
+function hasSectionHeadingEvidence(queryAliases, passage) {
+  if (!/^PART\s+\d+\s*:/iu.test(passage)) return true;
+
+  const heading = passage.split(/\r?\n/u, 1)[0];
+  const headingPositions = passagePositions(heading);
+  return [...queryAliases.values()].some((aliases) =>
+    [...aliases].some(
+      (term) =>
+        term !== "part" &&
+        !/^\d+$/u.test(term) &&
+        headingPositions.has(term),
+    ),
+  );
+}
+
+export function isSectionContextRelevant(question, passage, sources) {
+  return hasSectionHeadingEvidence(
+    getQueryTerms(question, sources),
+    passage,
+  );
+}
+
 function getAdjacentAttribution(source, passageIndex) {
   if (passageIndex === 0) return undefined;
   const previous = source.passages[passageIndex - 1];
@@ -333,7 +371,15 @@ function validateOptions(options) {
 }
 
 export function retrieveRefinedPassages(sources, question, options = {}) {
-  const settings = validateOptions(options);
+  const settings = validateOptions({
+    ...options,
+    maxResults:
+      options.maxResults ??
+      getFocusedResultLimit(
+        question,
+        REFINED_SEARCH_OPTIONS.maxResults,
+      ),
+  });
   if (typeof question !== "string" || question.trim() === "") {
     return {
       abstained: true,
@@ -366,14 +412,16 @@ export function retrieveRefinedPassages(sources, question, options = {}) {
   const definitionEvidenceRequired = requiresDefinitionEvidence(question);
   for (const [sourceIndex, source] of sources.entries()) {
     for (const [passageIndex, passage] of source.passages.entries()) {
+      const passageBody = getPassageBody(source, passageIndex);
+      if (!hasSectionHeadingEvidence(queryAliases, passage)) continue;
       const definitionMatch = hasDefinitionEvidence(
         definitionFocusTerm,
-        passage,
+        passageBody,
       );
       if (definitionEvidenceRequired && !definitionMatch) continue;
       const retrievalContext = getAdjacentAttribution(source, passageIndex);
       const positions = passagePositions(
-        retrievalContext ? `${retrievalContext} ${passage}` : passage,
+        retrievalContext ? `${retrievalContext} ${passageBody}` : passageBody,
       );
       const matchedQueryTerms = [...queryAliases].filter(([, aliases]) =>
         [...aliases].some((term) => positions.has(term)),
