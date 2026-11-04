@@ -4,10 +4,10 @@ import {
   createKnowledgeSourceLoader,
   createSupabaseTeachingSourceLoader,
 } from "../source-repository.mjs";
-import { createSupabaseServerClient } from "./server";
+import { createSupabaseKnowledgeRetrievalClient } from "./retrieval";
 
 const loadSupabaseSources = createSupabaseTeachingSourceLoader({
-  createClient: createSupabaseServerClient,
+  createClient: createSupabaseKnowledgeRetrievalClient,
 });
 
 export const loadProductionKnowledgeSources = createKnowledgeSourceLoader({

@@ -47,6 +47,39 @@ export function getSupabasePublicConfig(environment = process.env) {
 
 /**
  * @param {Record<string, string | undefined>} [environment]
+ * @returns {{ url: string, serviceRoleKey: string }}
+ */
+export function getSupabaseRetrievalConfig(environment = process.env) {
+  const url = environment.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const serviceRoleKey = environment.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const missingVariables = [];
+
+  if (!url) missingVariables.push("NEXT_PUBLIC_SUPABASE_URL");
+  if (!serviceRoleKey) missingVariables.push("SUPABASE_SERVICE_ROLE_KEY");
+
+  if (url) {
+    try {
+      const parsed = new URL(url);
+      if (
+        parsed.protocol !== "https:" &&
+        !(parsed.protocol === "http:" && parsed.hostname === "localhost")
+      ) {
+        missingVariables.push("NEXT_PUBLIC_SUPABASE_URL");
+      }
+    } catch {
+      missingVariables.push("NEXT_PUBLIC_SUPABASE_URL");
+    }
+  }
+
+  if (missingVariables.length > 0) {
+    throw new SupabaseConfigurationError([...new Set(missingVariables)]);
+  }
+
+  return { url, serviceRoleKey };
+}
+
+/**
+ * @param {Record<string, string | undefined>} [environment]
  * @returns {string}
  */
 export function getSupabaseAdminUserId(environment = process.env) {

@@ -4,6 +4,7 @@ import {
   getSupabaseAdminConfig,
   getSupabaseAdminUserId,
   getSupabasePublicConfig,
+  getSupabaseRetrievalConfig,
   SupabaseConfigurationError,
 } from "./config.mjs";
 
@@ -71,4 +72,31 @@ test("returns only public configuration plus the separately server-side admin ID
     adminUserId: "11111111-1111-4111-8111-111111111111",
   });
   assert.equal(Object.hasOwn(result, "serviceRoleKey"), false);
+});
+
+test("requires a server-only service role key for retrieval without exposing its value", () => {
+  assert.throws(
+    () =>
+      getSupabaseRetrievalConfig({
+        NEXT_PUBLIC_SUPABASE_URL: publicEnvironment.NEXT_PUBLIC_SUPABASE_URL,
+      }),
+    (error) => {
+      assert.ok(error instanceof SupabaseConfigurationError);
+      assert.deepEqual(error.missingVariables, ["SUPABASE_SERVICE_ROLE_KEY"]);
+      assert.doesNotMatch(error.message, /placeholder-secret-value/u);
+      return true;
+    },
+  );
+});
+
+test("returns only the endpoint and configured server-side retrieval credential", () => {
+  const result = getSupabaseRetrievalConfig({
+    NEXT_PUBLIC_SUPABASE_URL: publicEnvironment.NEXT_PUBLIC_SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: "placeholder-secret-value",
+  });
+
+  assert.deepEqual(result, {
+    url: publicEnvironment.NEXT_PUBLIC_SUPABASE_URL,
+    serviceRoleKey: "placeholder-secret-value",
+  });
 });
